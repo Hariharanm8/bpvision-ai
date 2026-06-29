@@ -1,0 +1,169 @@
+version: '3.9'
+
+# ============================================================
+# BPVision AI — Full Stack Docker Compose
+# Usage: docker compose up -d
+# ============================================================
+
+services:
+
+  # ──────────────────────────────────────
+  # PostgreSQL 16 Database
+  # ──────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: bpvision_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: bpvision
+      POSTGRES_USER: bpvision
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bpvision_dev_2024}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql
+      - ./database/seed.sql:/docker-entrypoint-initdb.d/02_seed.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bpvision -d bpvision"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - bpvision_net
+
+  # ──────────────────────────────────────
+  # Redis 7 — Caching & Job Queue
+  # ──────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: bpvision_redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - bpvision_net
+
+  # ──────────────────────────────────────
+  # FastAPI Backend
+  # ──────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: bpvision_backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://bpvision:${POSTGRES_PASSWORD:-bpvision_dev_2024}@postgres:5432/bpvision
+      REDIS_URL: redis://redis:6379
+      SECRET_KEY: ${SECRET_KEY:-dev-secret-key-change-in-production-64-chars-minimum}
+      AI_PIPELINE_URL: http://ai_pipeline:8001
+      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-}
+      FIREBASE_PRIVATE_KEY: ${FIREBASE_PRIVATE_KEY:-}
+      FIREBASE_CLIENT_EMAIL: ${FIREBASE_CLIENT_EMAIL:-}
+      CORS_ORIGINS: http://localhost:3000,http://localhost:3001
+      ENVIRONMENT: production
+      LOG_LEVEL: INFO
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - uploads_data:/app/uploads
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - bpvision_net
+
+  # ──────────────────────────────────────
+  # AI / OCR Pipeline (FastAPI + PaddleOCR)
+  # ──────────────────────────────────────
+  ai_pipeline:
+    build:
+      context: ./ai_pipeline
+      dockerfile: Dockerfile
+    container_name: bpvision_ai
+    restart: unless-stopped
+    ports:
+      - "8001:8001"
+    environment:
+      MOCK_OCR: ${MOCK_OCR:-true}  # Set to false when PaddleOCR models are downloaded
+      REDIS_URL: redis://redis:6379
+      LOG_LEVEL: INFO
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - ai_models:/app/models
+      - uploads_data:/app/uploads
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    networks:
+      - bpvision_net
+
+  # ──────────────────────────────────────
+  # Next.js Web Application
+  # ──────────────────────────────────────
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    container_name: bpvision_web
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      NEXT_PUBLIC_AI_URL: ${NEXT_PUBLIC_AI_URL:-http://localhost:8001}
+      NEXT_PUBLIC_FIREBASE_API_KEY: ${NEXT_PUBLIC_FIREBASE_API_KEY:-}
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN:-}
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${NEXT_PUBLIC_FIREBASE_PROJECT_ID:-}
+      NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ${NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET:-}
+      NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID:-}
+      NEXT_PUBLIC_FIREBASE_APP_ID: ${NEXT_PUBLIC_FIREBASE_APP_ID:-}
+      NODE_ENV: production
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - bpvision_net
+
+# ──────────────────────────────────────
+# Named Volumes
+# ──────────────────────────────────────
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  uploads_data:
+    driver: local
+  ai_models:
+    driver: local
+
+# ──────────────────────────────────────
+# Networks
+# ──────────────────────────────────────
+networks:
+  bpvision_net:
+    driver: bridge

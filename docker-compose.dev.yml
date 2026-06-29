@@ -1,0 +1,103 @@
+version: '3.9'
+
+# ============================================================
+# BPVision AI — Development Overrides
+# Usage: docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+# Features: Hot reload for backend & web, verbose logging,
+#           mounted source volumes, debug ports enabled
+# ============================================================
+
+services:
+
+  # ──────────────────────────────────────
+  # Backend — Hot Reload with uvicorn --reload
+  # ──────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+      target: development
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir /app/app
+    environment:
+      ENVIRONMENT: development
+      LOG_LEVEL: DEBUG
+      DATABASE_URL: postgresql+asyncpg://bpvision:bpvision_dev_2024@postgres:5432/bpvision
+      REDIS_URL: redis://redis:6379
+      SECRET_KEY: dev-secret-key-not-for-production
+      AI_PIPELINE_URL: http://ai_pipeline:8001
+      CORS_ORIGINS: "http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000"
+    volumes:
+      - ./backend:/app           # Mount source for live reload
+      - /app/.venv               # Preserve virtualenv in container
+      - uploads_data:/app/uploads
+    ports:
+      - "8000:8000"
+      - "5678:5678"              # debugpy remote debug port
+
+  # ──────────────────────────────────────
+  # AI Pipeline — Hot Reload
+  # ──────────────────────────────────────
+  ai_pipeline:
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload --reload-dir /app/app
+    environment:
+      MOCK_OCR: "true"           # Always mock in dev; no need for large model download
+      LOG_LEVEL: DEBUG
+    volumes:
+      - ./ai_pipeline:/app
+      - /app/.venv
+      - ai_models:/app/models
+      - uploads_data:/app/uploads
+
+  # ──────────────────────────────────────
+  # Next.js Web — Dev Server with HMR
+  # ──────────────────────────────────────
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile.dev
+    command: npm run dev
+    environment:
+      NODE_ENV: development
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+      NEXT_PUBLIC_AI_URL: http://localhost:8001
+      CHOKIDAR_USEPOLLING: "true"  # Required for Windows/WSL file watching
+      WATCHPACK_POLLING: "true"
+    volumes:
+      - ./web:/app               # Mount source for HMR
+      - /app/node_modules        # Preserve node_modules in container
+      - /app/.next               # Preserve Next.js build cache
+    ports:
+      - "3000:3000"
+      - "3001:3001"              # Next.js HMR websocket
+
+  # ──────────────────────────────────────
+  # PostgreSQL — Expose for local tools (TablePlus, DBeaver, etc.)
+  # ──────────────────────────────────────
+  postgres:
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_PASSWORD: bpvision_dev_2024
+
+  # ──────────────────────────────────────
+  # Redis — Expose for local tools (RedisInsight, redis-cli)
+  # ──────────────────────────────────────
+  redis:
+    ports:
+      - "6379:6379"
+
+  # ──────────────────────────────────────
+  # MailHog — Local Email Testing
+  # ──────────────────────────────────────
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: bpvision_mailhog
+    ports:
+      - "1025:1025"              # SMTP
+      - "8025:8025"              # Web UI → http://localhost:8025
+    networks:
+      - bpvision_net
+
+volumes:
+  uploads_data:
+  ai_models:

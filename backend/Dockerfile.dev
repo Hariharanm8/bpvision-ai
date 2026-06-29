@@ -1,0 +1,25 @@
+# ============================================================
+# BPVision AI — Backend Dev Dockerfile
+# Includes debugpy for remote debugging
+# ============================================================
+
+FROM python:3.11-slim AS development
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libpq-dev gcc curl \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt requirements-dev.txt* ./
+RUN pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir -r requirements.txt \
+    && pip install --no-cache-dir debugpy ruff mypy pytest pytest-asyncio httpx
+
+# Don't copy source — it's mounted as volume in dev
+EXPOSE 8000 5678
+
+# Dev command — hot reload with debugpy support
+CMD ["python", "-m", "debugpy", "--listen", "0.0.0.0:5678", \
+     "-m", "uvicorn", "app.main:app", \
+     "--host", "0.0.0.0", "--port", "8000", "--reload"]

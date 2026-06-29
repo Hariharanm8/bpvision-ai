@@ -1,0 +1,18 @@
+# ============================================================
+# BPVision AI — Web Dev Dockerfile
+# Uses Next.js dev server with HMR
+# ============================================================
+
+FROM node:20-alpine AS development
+
+WORKDIR /app
+
+RUN apk add --no-cache libc6-compat
+
+COPY package.json package-lock.json* ./
+RUN npm ci
+
+# Source is mounted as volume in dev for HMR
+EXPOSE 3000 3001
+
+CMD ["npm", "run", "dev"]
