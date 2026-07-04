@@ -1,325 +1,219 @@
 'use client';
-import { useState, useRef } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { classifyBP } from '@/lib/bpUtils';
+import { useApp } from '@/context/AppContext';
+import { classifyBP, getBPCategoryColor } from '@/lib/bpUtils';
 
-type Tab = 'upload' | 'manual';
-type OcrStep = 'idle' | 'uploading' | 'detecting' | 'extracting' | 'done' | 'error';
-
-const OCR_STEPS = ['uploading', 'detecting', 'extracting', 'done'];
-const OCR_STEP_LABELS = ['Uploading image...', 'Detecting BP monitor display...', 'Extracting readings via OCR...', 'Complete!'];
-
-const MOCK_RESULTS = [
-  { systolic: 128, diastolic: 82, pulse: 71, confidence: 96 },
-  { systolic: 135, diastolic: 87, pulse: 74, confidence: 91 },
-  { systolic: 118, diastolic: 75, pulse: 68, confidence: 94 },
-];
+type Mode = 'manual' | 'info';
 
 export default function CapturePage() {
+  const { addReading } = useApp();
   const router = useRouter();
-  const [tab, setTab] = useState<Tab>('upload');
-  const [ocrStep, setOcrStep] = useState<OcrStep>('idle');
-  const [dragOver, setDragOver] = useState(false);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [result, setResult] = useState<{ systolic: number; diastolic: number; pulse: number; confidence: number } | null>(null);
-  const [editSys, setEditSys] = useState('');
-  const [editDia, setEditDia] = useState('');
-  const [editPulse, setEditPulse] = useState('');
-  const [manSys, setManSys] = useState('');
-  const [manDia, setManDia] = useState('');
-  const [manPulse, setManPulse] = useState('');
-  const [notes, setNotes] = useState('');
-  const [saved, setSaved] = useState(false);
-  const [manError, setManError] = useState('');
-  const fileRef = useRef<HTMLInputElement>(null);
 
-  const runOcr = async (file: File) => {
-    const url = URL.createObjectURL(file);
-    setPreviewUrl(url);
-    setOcrStep('uploading');
-    await new Promise(r => setTimeout(r, 700));
-    setOcrStep('detecting');
-    await new Promise(r => setTimeout(r, 900));
-    setOcrStep('extracting');
-    await new Promise(r => setTimeout(r, 1100));
-    const mockResult = MOCK_RESULTS[Math.floor(Math.random() * MOCK_RESULTS.length)];
-    setResult(mockResult);
-    setEditSys(String(mockResult.systolic));
-    setEditDia(String(mockResult.diastolic));
-    setEditPulse(String(mockResult.pulse));
-    setOcrStep('done');
-  };
+  const [mode,      setMode]      = useState<Mode>('manual');
+  const [systolic,  setSystolic]  = useState('');
+  const [diastolic, setDiastolic] = useState('');
+  const [pulse,     setPulse]     = useState('');
+  const [date,      setDate]      = useState(() => new Date().toISOString().slice(0, 10));
+  const [time,      setTime]      = useState(() => new Date().toTimeString().slice(0, 5));
+  const [notes,     setNotes]     = useState('');
+  const [saved,     setSaved]     = useState(false);
+  const [error,     setError]     = useState('');
 
-  const handleFile = (file: File) => {
-    if (!file.type.startsWith('image/')) return;
-    runOcr(file);
-  };
+  const sys = parseInt(systolic,  10);
+  const dia = parseInt(diastolic, 10);
+  const pul = parseInt(pulse,     10);
 
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setDragOver(false);
-    const file = e.dataTransfer.files[0];
-    if (file) handleFile(file);
-  };
+  const isValid = sys >= 60 && sys <= 250 && dia >= 40 && dia <= 150 && pul >= 30 && pul <= 200;
+  const preview = (sys && dia) ? classifyBP(sys, dia) : null;
 
-  const handleSaveOcr = () => {
+  function handleSave() {
+    setError('');
+    if (!systolic || !diastolic || !pulse) { setError('Please fill in all three values.'); return; }
+    if (!isValid) { setError('Values are out of normal range. Please double-check.'); return; }
+
+    addReading({ systolic: sys, diastolic: dia, pulse: pul, date, time, source: 'manual', notes });
     setSaved(true);
-    setTimeout(() => router.push('/'), 1200);
-  };
+    setTimeout(() => {
+      router.push('/');
+    }, 1600);
+  }
 
-  const validateManual = () => {
-    const s = parseInt(manSys), d = parseInt(manDia), p = parseInt(manPulse);
-    if (!s || !d || !p) return 'Please fill all three fields.';
-    if (s < 60 || s > 300) return 'Systolic must be between 60 and 300 mmHg.';
-    if (d < 40 || d > 200) return 'Diastolic must be between 40 and 200 mmHg.';
-    if (s <= d) return 'Systolic must be greater than Diastolic.';
-    if (p < 30 || p > 250) return 'Pulse must be between 30 and 250 bpm.';
-    return '';
-  };
-
-  const handleManualSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    const err = validateManual();
-    if (err) { setManError(err); return; }
-    setSaved(true);
-    setTimeout(() => router.push('/'), 1200);
-  };
-
-  const currentStep = OCR_STEPS.indexOf(ocrStep);
+  if (saved) {
+    return (
+      <div className="page-content">
+        <div className="empty-state">
+          <div className="empty-state-icon">✅</div>
+          <h2>Reading Saved!</h2>
+          <p>Your reading of <strong>{systolic}/{diastolic} mmHg</strong> has been saved securely.<br/>Returning to dashboard…</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="page-content animate-fade-in-up">
       <div className="page-header">
-        <h1 className="page-title">📷 Add Reading</h1>
-        <p className="page-subtitle">Scan your BP monitor or enter values manually</p>
+        <h1 className="page-title">➕ Add Reading</h1>
+        <p className="page-subtitle">Enter your blood pressure values manually.</p>
       </div>
 
-      {/* Tabs */}
-      <div className="tab-bar" style={{ marginBottom: '2rem' }}>
-        <button className={`tab-btn ${tab === 'upload' ? 'tab-btn-active' : ''}`} onClick={() => { setTab('upload'); setOcrStep('idle'); setPreviewUrl(null); setResult(null); setSaved(false); }}>
-          📷 Scan / Upload Image
-        </button>
-        <button className={`tab-btn ${tab === 'manual' ? 'tab-btn-active' : ''}`} onClick={() => { setTab('manual'); setSaved(false); }}>
-          ✏️ Manual Entry
-        </button>
+      {/* Mode tabs */}
+      <div className="tab-bar" style={{ maxWidth: 380, marginBottom: '2rem' }}>
+        {(['manual', 'info'] as Mode[]).map(m => (
+          <button key={m} className={`tab-btn ${mode === m ? 'tab-btn-active' : ''}`}
+            onClick={() => setMode(m)}>
+            {m === 'manual' ? '⌨️ Manual Entry' : 'ℹ️ How to Measure'}
+          </button>
+        ))}
       </div>
 
-      {/* ── Upload Tab ──────────────────────────────────────────── */}
-      {tab === 'upload' && (
-        <div>
-          {ocrStep === 'idle' && (
-            <div
-              className={`upload-zone ${dragOver ? 'upload-zone-drag' : ''}`}
-              onDragOver={e => { e.preventDefault(); setDragOver(true); }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={handleDrop}
-              onClick={() => fileRef.current?.click()}
-              role="button"
-              tabIndex={0}
-              onKeyDown={e => e.key === 'Enter' && fileRef.current?.click()}
-              aria-label="Upload blood pressure monitor image"
-            >
-              <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={e => e.target.files?.[0] && handleFile(e.target.files[0])} />
-              <div className="upload-zone-icon animate-float">📸</div>
-              <h3>Drop your BP monitor photo here</h3>
-              <p className="text-muted">or click to browse from your device</p>
-              <p className="text-subtle" style={{ fontSize: '0.9rem', marginTop: '0.75rem' }}>
-                Supports JPG, PNG, HEIC · Works with glare, angle, low light
-              </p>
-              <button className="btn btn-primary" style={{ marginTop: '1.5rem', pointerEvents: 'none' }}>
-                Choose Photo
-              </button>
-            </div>
-          )}
-
-          {/* OCR Progress */}
-          {ocrStep !== 'idle' && ocrStep !== 'done' && ocrStep !== 'error' && (
-            <div className="card" style={{ textAlign: 'center', padding: '3rem' }}>
-              {previewUrl && (
-                <img src={previewUrl} alt="Uploaded" style={{ maxHeight: '200px', borderRadius: '12px', marginBottom: '2rem', objectFit: 'contain', border: '1px solid var(--color-border)' }} />
-              )}
-              <div className="ocr-steps">
-                {OCR_STEPS.slice(0, 3).map((step, i) => (
-                  <div key={step} className={`ocr-step ${currentStep >= i ? 'ocr-step-done' : ''} ${currentStep === i ? 'ocr-step-active' : ''}`}>
-                    <div className="ocr-step-dot">
-                      {currentStep > i ? '✓' : currentStep === i ? <span className="animate-spin" style={{ display: 'inline-block' }}>⏳</span> : String(i + 1)}
-                    </div>
-                    <span>{OCR_STEP_LABELS[i]}</span>
-                  </div>
-                ))}
+      {mode === 'info' ? (
+        <div className="section">
+          <div className="card" style={{ padding: '2rem', maxWidth: 600 }}>
+            <h2 style={{ marginTop: 0, fontSize: 'var(--font-size-xl)' }}>📏 How to Take a Correct Reading</h2>
+            {[
+              ['1. Rest first',         'Sit quietly for 5 minutes before measuring.'],
+              ['2. Sit correctly',       'Back straight, feet flat, arm at heart level.'],
+              ['3. Empty bladder',       'Full bladder can raise readings by 10–15 mmHg.'],
+              ['4. No caffeine/exercise','Avoid for 30 minutes before measuring.'],
+              ['5. Two measurements',   'Take two readings, 1–2 minutes apart. Record both.'],
+              ['6. Same time daily',    'Morning before medication is ideal for consistency.'],
+            ].map(([title, desc]) => (
+              <div key={title} style={{ display: 'flex', gap: '1rem', marginBottom: '1rem', alignItems: 'flex-start' }}>
+                <div style={{ fontWeight: 700, color: 'var(--color-primary)', minWidth: 160 }}>{title}</div>
+                <div style={{ color: 'var(--color-text-muted)' }}>{desc}</div>
               </div>
-            </div>
-          )}
-
-          {/* OCR Result */}
-          {ocrStep === 'done' && result && (
-            <div className="animate-scale-in">
-              <div style={{ display: 'grid', gridTemplateColumns: previewUrl ? '1fr 1fr' : '1fr', gap: '1.5rem' }}>
-                {previewUrl && (
-                  <div>
-                    <h3 style={{ marginBottom: '1rem' }}>Uploaded Image</h3>
-                    <img src={previewUrl} alt="BP Monitor" style={{ width: '100%', borderRadius: '12px', border: '1px solid var(--color-border)' }} />
-                  </div>
-                )}
-                <div>
-                  <div className="card" style={{ marginBottom: '1.5rem' }}>
-                    <div className="flex items-center justify-between" style={{ marginBottom: '1rem' }}>
-                      <h3>Extracted Reading</h3>
-                      <div className="badge badge-normal">✓ OCR Confidence: {result.confidence}%</div>
-                    </div>
-                    <div style={{ display: 'flex', gap: '1.5rem', marginBottom: '1.5rem' }}>
-                      {[
-                        { label: 'SYSTOLIC', value: result.systolic, color: '#EF4444' },
-                        { label: 'DIASTOLIC', value: result.diastolic, color: '#3B82F6' },
-                        { label: 'PULSE', value: result.pulse, color: '#06B6D4' },
-                      ].map(f => (
-                        <div key={f.label} style={{ textAlign: 'center', flex: 1 }}>
-                          <div style={{ fontSize: '3rem', fontWeight: 800, color: f.color }}>{f.value}</div>
-                          <div style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)' }}>{f.label}</div>
-                        </div>
-                      ))}
-                    </div>
-                    {(() => {
-                      const c = classifyBP(result.systolic, result.diastolic);
-                      return (
-                        <div style={{ background: c.bgColor, borderRadius: '8px', padding: '0.75rem 1rem', border: `1px solid ${c.borderColor}` }}>
-                          <strong style={{ color: c.color }}>{c.label}</strong>
-                          <p className="text-muted" style={{ marginTop: '0.25rem', fontSize: '0.9rem' }}>{c.description}</p>
-                        </div>
-                      );
-                    })()}
-                  </div>
-
-                  <div className="card">
-                    <h3 style={{ marginBottom: '1rem' }}>✏️ Edit & Confirm</h3>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
-                      {[
-                        { label: 'Systolic', val: editSys, set: setEditSys, min: 60, max: 300 },
-                        { label: 'Diastolic', val: editDia, set: setEditDia, min: 40, max: 200 },
-                        { label: 'Pulse', val: editPulse, set: setEditPulse, min: 30, max: 250 },
-                      ].map(f => (
-                        <div key={f.label} className="form-group" style={{ marginBottom: 0 }}>
-                          <label className="form-label">{f.label}</label>
-                          <input type="number" className="form-input" value={f.val} onChange={e => f.set(e.target.value)} min={f.min} max={f.max} style={{ textAlign: 'center', fontSize: 'var(--font-size-xl)', fontWeight: 700 }} />
-                        </div>
-                      ))}
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Notes (optional)</label>
-                      <textarea className="form-input" rows={2} placeholder="e.g. After walking, before medication..." value={notes} onChange={e => setNotes(e.target.value)} />
-                    </div>
-                    {saved ? (
-                      <div className="alert alert-success animate-scale-in">✅ Reading saved! Redirecting to dashboard...</div>
-                    ) : (
-                      <div style={{ display: 'flex', gap: '1rem' }}>
-                        <button className="btn btn-primary" style={{ flex: 1 }} onClick={handleSaveOcr}>💾 Save Reading</button>
-                        <button className="btn btn-ghost" onClick={() => { setOcrStep('idle'); setPreviewUrl(null); setResult(null); }}>← Rescan</button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Tips */}
-          {ocrStep === 'idle' && (
-            <div className="card" style={{ marginTop: '2rem' }}>
-              <h3 style={{ marginBottom: '1rem' }}>💡 Tips for Best Results</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
-                {[
-                  { icon: '💡', tip: 'Take the photo in good lighting' },
-                  { icon: '📐', tip: 'Hold the camera directly in front of the monitor' },
-                  { icon: '🔍', tip: 'Make sure all 3 numbers are visible' },
-                  { icon: '🚫', tip: 'Avoid flash glare on the screen' },
-                ].map(t => (
-                  <div key={t.icon} style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-start', padding: '0.75rem', background: 'var(--color-surface)', borderRadius: '8px' }}>
-                    <span style={{ fontSize: '1.5rem' }}>{t.icon}</span>
-                    <p className="text-muted" style={{ fontSize: '0.95rem' }}>{t.tip}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+            ))}
+          </div>
         </div>
-      )}
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(300px,520px) 1fr', gap: '2rem', alignItems: 'start' }}>
+          {/* Form */}
+          <div className="card" style={{ padding: '2rem' }}>
+            <h2 style={{ marginTop: 0, fontSize: 'var(--font-size-lg)' }}>Enter Reading</h2>
 
-      {/* ── Manual Entry Tab ────────────────────────────────────── */}
-      {tab === 'manual' && (
-        <div className="card" style={{ maxWidth: '560px' }}>
-          <h2 style={{ marginBottom: '0.5rem' }}>Enter Your Reading</h2>
-          <p className="text-muted" style={{ marginBottom: '2rem' }}>Type in the values shown on your blood pressure monitor</p>
-
-          <form onSubmit={handleManualSave}>
-            {/* Large number inputs */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1.5rem', marginBottom: '1.5rem' }}>
+            {/* BP values */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem', marginBottom: '1.25rem' }}>
               {[
-                { id: 'man-sys', label: '🔴 Systolic (SYS)', help: 'Top/first number', val: manSys, set: setManSys, min: 60, max: 300 },
-                { id: 'man-dia', label: '🔵 Diastolic (DIA)', help: 'Bottom/second number', val: manDia, set: setManDia, min: 40, max: 200 },
-                { id: 'man-pulse', label: '♥ Pulse Rate', help: 'Heartbeats per minute', val: manPulse, set: setManPulse, min: 30, max: 250 },
+                { id: 'inp-sys', label: 'Systolic (top)', val: systolic,  set: setSystolic,  placeholder: '120', color: '#EF4444', hint: '60–250' },
+                { id: 'inp-dia', label: 'Diastolic (bot)', val: diastolic, set: setDiastolic, placeholder: '80',  color: '#3B82F6', hint: '40–150' },
+                { id: 'inp-pul', label: 'Pulse (BPM)',     val: pulse,     set: setPulse,     placeholder: '70',  color: '#06B6D4', hint: '30–200' },
               ].map(f => (
-                <div key={f.id} className="form-group" style={{ marginBottom: 0, textAlign: 'center' }}>
+                <div key={f.id} className="form-group">
                   <label className="form-label" htmlFor={f.id}>{f.label}</label>
                   <input
                     id={f.id}
-                    type="number"
                     className="form-input"
-                    placeholder="—"
+                    type="number"
+                    inputMode="numeric"
+                    placeholder={f.placeholder}
                     value={f.val}
-                    onChange={e => { f.set(e.target.value); setManError(''); }}
-                    min={f.min}
-                    max={f.max}
-                    style={{ textAlign: 'center', fontSize: '2.5rem', fontWeight: 800, height: '80px', letterSpacing: '0.05em' }}
-                    required
+                    onChange={e => f.set(e.target.value)}
+                    style={{ textAlign: 'center', fontSize: 'var(--font-size-lg)', fontWeight: 700, color: f.color }}
                   />
-                  <p className="text-subtle" style={{ fontSize: '0.85rem', marginTop: '0.25rem' }}>{f.help}</p>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--color-text-subtle)', marginTop: '0.2rem', textAlign: 'center' }}>{f.hint}</div>
                 </div>
               ))}
             </div>
 
-            {/* Live preview */}
-            {manSys && manDia && (() => {
-              const s = parseInt(manSys), d = parseInt(manDia);
-              if (s > 0 && d > 0 && s > d) {
-                const c = classifyBP(s, d);
-                return (
-                  <div style={{ background: c.bgColor, border: `1px solid ${c.borderColor}`, borderRadius: '10px', padding: '1rem', marginBottom: '1.5rem', textAlign: 'center' }}>
-                    <strong style={{ color: c.color, fontSize: 'var(--font-size-lg)' }}>{c.label}</strong>
-                    <p className="text-muted" style={{ marginTop: '0.25rem', fontSize: '0.9rem' }}>{c.description}</p>
-                  </div>
-                );
-              }
-              return null;
-            })()}
-
-            {manError && (
-              <div className="alert alert-danger" style={{ marginBottom: '1.5rem' }}>⚠️ {manError}</div>
-            )}
-
-            <div className="form-group">
-              <label className="form-label" htmlFor="notes">📝 Notes (optional)</label>
-              <textarea id="notes" className="form-input" rows={3} placeholder="e.g. Morning reading, after exercise, feeling stressed..." value={notes} onChange={e => setNotes(e.target.value)} />
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">📍 Context</label>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-                {['Morning', 'Afternoon', 'Evening', 'After Meal', 'Before Meal', 'After Exercise', 'Rest', 'Stressed'].map(tag => (
-                  <button key={tag} type="button" className="badge badge-normal" style={{ cursor: 'pointer', fontSize: '0.9rem', padding: '0.4rem 0.8rem' }}>
-                    {tag}
-                  </button>
-                ))}
+            {/* Date + Time */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.25rem' }}>
+              <div className="form-group">
+                <label className="form-label" htmlFor="inp-date">Date</label>
+                <input id="inp-date" className="form-input" type="date" value={date} onChange={e => setDate(e.target.value)} />
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="inp-time">Time</label>
+                <input id="inp-time" className="form-input" type="time" value={time} onChange={e => setTime(e.target.value)} />
               </div>
             </div>
 
-            {saved ? (
-              <div className="alert alert-success animate-scale-in">✅ Reading saved! Redirecting...</div>
-            ) : (
-              <button type="submit" className="btn btn-primary" style={{ width: '100%', height: '60px', fontSize: 'var(--font-size-lg)' }}>
-                💾 Save Reading
-              </button>
+            {/* Notes */}
+            <div className="form-group" style={{ marginBottom: '1.5rem' }}>
+              <label className="form-label" htmlFor="inp-notes">Notes (optional)</label>
+              <textarea
+                id="inp-notes"
+                className="form-input"
+                placeholder="e.g. After exercise, morning reading, felt dizzy…"
+                value={notes}
+                onChange={e => setNotes(e.target.value)}
+                rows={3}
+                style={{ resize: 'vertical' }}
+              />
+            </div>
+
+            {error && (
+              <div style={{
+                background: 'var(--color-crisis-bg)', border: '1px solid rgba(220,38,38,0.3)',
+                borderRadius: 'var(--radius-md)', padding: '0.75rem 1rem',
+                color: 'var(--color-crisis)', fontSize: 'var(--font-size-sm)', marginBottom: '1rem',
+              }}>
+                ⚠️ {error}
+              </div>
             )}
-          </form>
+
+            <button
+              id="save-reading-btn"
+              className="btn btn-primary"
+              style={{ width: '100%', fontSize: 'var(--font-size-base)', padding: '0.875rem' }}
+              onClick={handleSave}
+            >
+              💾 Save Reading
+            </button>
+          </div>
+
+          {/* Live preview */}
+          <div>
+            {preview && (
+              <div className="card" style={{
+                padding: '1.75rem',
+                border: `1px solid ${getBPCategoryColor(preview.label)}40`,
+                background: `linear-gradient(135deg, var(--color-card), ${getBPCategoryColor(preview.label)}18)`,
+              }}>
+                <div style={{ color: 'var(--color-text-muted)', fontSize: 'var(--font-size-sm)', marginBottom: '0.5rem' }}>Live Preview</div>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem', marginBottom: '0.75rem' }}>
+                  <span style={{ fontSize: '3rem', fontWeight: 900, color: getBPCategoryColor(preview.label), lineHeight: 1 }}>{sys}</span>
+                  <span style={{ color: 'var(--color-text-subtle)', fontSize: '1.5rem' }}>/</span>
+                  <span style={{ fontSize: '2.25rem', fontWeight: 800, color: getBPCategoryColor(preview.label), lineHeight: 1 }}>{dia}</span>
+                  <span style={{ color: 'var(--color-text-muted)', fontSize: 'var(--font-size-sm)' }}>mmHg</span>
+                </div>
+                <div className="badge" style={{
+                  display: 'inline-block',
+                  background: `${getBPCategoryColor(preview.label)}20`,
+                  color: getBPCategoryColor(preview.label),
+                  border: `1px solid ${getBPCategoryColor(preview.label)}40`,
+                  fontSize: 'var(--font-size-base)',
+                  padding: '0.4rem 0.9rem',
+                  marginBottom: '1rem',
+                }}>
+                  {preview.label}
+                </div>
+                <p style={{ color: 'var(--color-text-muted)', fontSize: 'var(--font-size-sm)', margin: 0 }}>
+                  {preview.advice}
+                </p>
+              </div>
+            )}
+
+            {/* Quick BP guide */}
+            <div className="card" style={{ padding: '1.25rem', marginTop: '1rem' }}>
+              <div style={{ fontSize: 'var(--font-size-sm)', fontWeight: 700, marginBottom: '0.75rem', color: 'var(--color-text-muted)' }}>
+                BP Reference Guide
+              </div>
+              {[
+                { label: 'Normal',             sys: '<120',  dia: '<80',    color: '#22C55E' },
+                { label: 'Elevated',           sys: '120–129', dia: '<80',  color: '#EAB308' },
+                { label: 'High (Stage 1)',      sys: '130–139', dia: '80–89',color: '#F97316' },
+                { label: 'High (Stage 2)',      sys: '≥140',  dia: '≥90',   color: '#EF4444' },
+                { label: 'Hypertensive Crisis', sys: '>180', dia: '>120',   color: '#DC2626' },
+              ].map(b => (
+                <div key={b.label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem', fontSize: '0.82rem' }}>
+                  <span style={{ color: b.color, fontWeight: 600 }}>● {b.label}</span>
+                  <span style={{ color: 'var(--color-text-muted)' }}>{b.sys} / {b.dia}</span>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </div>

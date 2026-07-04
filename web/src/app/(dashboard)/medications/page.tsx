@@ -1,181 +1,157 @@
 'use client';
 import { useState } from 'react';
-import { medications } from '@/lib/demoData';
-
-const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+import { useApp } from '@/context/AppContext';
+import type { Medication } from '@/lib/store';
 
 export default function MedicationsPage() {
-  const [activeTab, setActiveTab] = useState<'list' | 'adherence' | 'add'>('list');
-  const [showForm, setShowForm] = useState(false);
+  const { medications, setMedications } = useApp();
+  const [activeTab,  setActiveTab]  = useState<'list' | 'add'>('list');
+  const [name,       setName]       = useState('');
+  const [dose,       setDose]       = useState('');
+  const [schedule,   setSchedule]   = useState('08:00');
+  const [formError,  setFormError]  = useState('');
 
-  // Mock adherence grid (last 4 weeks)
-  const adherenceGrid = DAYS.map(day => ({
-    day,
-    weeks: [true, true, day !== 'Sat', true].map((taken, wi) => ({
-      taken,
-      week: `Week ${wi + 1}`,
-    })),
-  }));
+  function saveMed() {
+    if (!name.trim()) { setFormError('Please enter the medication name.'); return; }
+    if (!dose.trim()) { setFormError('Please enter the dosage.'); return; }
+    const newMed: Medication = {
+      id: Date.now().toString(36),
+      name: name.trim(),
+      dose: dose.trim(),
+      schedule,
+      active: true,
+    };
+    setMedications([...medications, newMed]);
+    setName(''); setDose(''); setSchedule('08:00'); setFormError('');
+    setActiveTab('list');
+  }
+
+  function toggleActive(id: string) {
+    setMedications(medications.map(m => m.id === id ? { ...m, active: !m.active } : m));
+  }
+
+  function deleteMed(id: string) {
+    setMedications(medications.filter(m => m.id !== id));
+  }
 
   return (
     <div className="page-content animate-fade-in-up">
-      <div className="page-header flex items-center justify-between">
+      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
           <h1 className="page-title">💊 Medications</h1>
-          <p className="page-subtitle">Track your blood pressure medications and adherence</p>
+          <p className="page-subtitle">Track your blood pressure medications</p>
         </div>
-        <button className="btn btn-primary" onClick={() => setShowForm(true)}>+ Add Medication</button>
+        <button className="btn btn-primary" onClick={() => setActiveTab('add')}>+ Add Medication</button>
       </div>
 
       {/* Tabs */}
-      <div className="tab-bar" style={{ marginBottom: '2rem' }}>
+      <div className="tab-bar" style={{ marginBottom: '2rem', maxWidth: 340 }}>
         <button className={`tab-btn ${activeTab === 'list' ? 'tab-btn-active' : ''}`} onClick={() => setActiveTab('list')}>My Medications</button>
-        <button className={`tab-btn ${activeTab === 'adherence' ? 'tab-btn-active' : ''}`} onClick={() => setActiveTab('adherence')}>Adherence Report</button>
+        <button className={`tab-btn ${activeTab === 'add'  ? 'tab-btn-active' : ''}`} onClick={() => setActiveTab('add')}>+ Add New</button>
       </div>
 
+      {/* ── List ──────────────────────────────────────────────────────────── */}
       {activeTab === 'list' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          {medications.map(med => (
-            <div key={med.id} className="card medication-detail-card">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                  <div style={{ width: '52px', height: '52px', borderRadius: '50%', background: 'var(--color-primary-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem' }}>
-                    💊
-                  </div>
-                  <div>
-                    <h3 style={{ marginBottom: '0.2rem' }}>{med.name}</h3>
-                    <p className="text-muted">{med.dose} · {med.schedule} daily</p>
-                  </div>
+          {medications.length === 0 ? (
+            <div className="empty-state" style={{ padding: '3rem 2rem' }}>
+              <div className="empty-state-icon">💊</div>
+              <h2>No medications yet</h2>
+              <p>Add your blood pressure medications to track them here.</p>
+              <button className="btn btn-primary" onClick={() => setActiveTab('add')} style={{ marginTop: '0.5rem' }}>
+                + Add First Medication
+              </button>
+            </div>
+          ) : medications.map(med => (
+            <div key={med.id} className="card" style={{ padding: '1.5rem', opacity: med.active ? 1 : 0.6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', flexWrap: 'wrap' }}>
+                <div style={{
+                  width: 52, height: 52, borderRadius: '50%',
+                  background: med.active ? 'var(--color-primary-subtle)' : 'var(--color-surface)',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem', flexShrink: 0,
+                }}>
+                  💊
                 </div>
-                <div className="flex items-center gap-4">
-                  <div style={{ textAlign: 'center' }}>
-                    <div style={{ fontSize: 'var(--font-size-2xl)', fontWeight: 800, color: med.adherence >= 90 ? 'var(--color-normal)' : 'var(--color-warning)' }}>
-                      {med.adherence}%
-                    </div>
-                    <div className="text-muted" style={{ fontSize: '0.85rem' }}>adherence</div>
-                  </div>
-                  <div>
-                    <div className={`badge ${med.adherence >= 90 ? 'badge-normal' : 'badge-elevated'}`} style={{ marginBottom: '0.4rem' }}>
-                      {med.adherence >= 90 ? '✓ Great' : '⚠ Improve'}
-                    </div>
-                    <p className="text-muted" style={{ fontSize: '0.85rem' }}>Next: {med.nextDose}</p>
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                    <button className="btn btn-ghost btn-sm">✏️ Edit</button>
-                    <button className="btn btn-ghost btn-sm" style={{ color: 'var(--color-danger)' }}>🗑 Delete</button>
-                  </div>
+                <div style={{ flex: 1, minWidth: 140 }}>
+                  <h3 style={{ margin: '0 0 0.2rem', fontSize: 'var(--font-size-lg)' }}>{med.name}</h3>
+                  <p style={{ color: 'var(--color-text-muted)', margin: 0, fontSize: 'var(--font-size-sm)' }}>
+                    {med.dose} · ⏰ {med.schedule}
+                  </p>
                 </div>
-              </div>
-              <div style={{ marginTop: '1rem', display: 'flex', gap: '1rem' }}>
-                <button className="btn btn-primary btn-sm">✓ Mark Taken</button>
-                <button className="btn btn-ghost btn-sm">✗ Skip Today</button>
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span className="badge" style={{
+                    background: med.active ? 'rgba(34,197,94,0.15)' : 'var(--color-surface)',
+                    color: med.active ? 'var(--color-normal)' : 'var(--color-text-muted)',
+                    border: `1px solid ${med.active ? 'rgba(34,197,94,0.3)' : 'var(--color-border)'}`,
+                  }}>
+                    {med.active ? '✓ Active' : '⏸ Paused'}
+                  </span>
+                  <button
+                    onClick={() => toggleActive(med.id)}
+                    className="btn btn-secondary"
+                    style={{ fontSize: 'var(--font-size-sm)', padding: '0.35rem 0.75rem' }}
+                  >
+                    {med.active ? 'Pause' : 'Resume'}
+                  </button>
+                  <button
+                    onClick={() => deleteMed(med.id)}
+                    style={{
+                      background: 'none', border: 'none', cursor: 'pointer',
+                      color: 'var(--color-text-subtle)', fontSize: '1.1rem', padding: '0.25rem 0.4rem',
+                      borderRadius: 'var(--radius-sm)', transition: 'color 150ms ease',
+                    }}
+                    onMouseEnter={e => (e.currentTarget.style.color = '#EF4444')}
+                    onMouseLeave={e => (e.currentTarget.style.color = 'var(--color-text-subtle)')}
+                    title="Delete medication"
+                  >
+                    🗑️
+                  </button>
+                </div>
               </div>
             </div>
           ))}
-
-          <div className="card" style={{ background: 'var(--color-surface)', textAlign: 'center', padding: '2rem', border: '2px dashed var(--color-border)' }}>
-            <p className="text-muted" style={{ marginBottom: '1rem' }}>Add more medications to track your full regimen</p>
-            <button className="btn btn-outline" onClick={() => setShowForm(true)}>+ Add Medication</button>
-          </div>
         </div>
       )}
 
-      {activeTab === 'adherence' && (
-        <div>
-          <div className="stats-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)', marginBottom: '2rem' }}>
-            {[
-              { label: 'Overall Adherence', value: '94%', color: 'var(--color-normal)', icon: '📊' },
-              { label: 'Doses Taken (30d)', value: '54', color: 'var(--color-primary)', icon: '✓' },
-              { label: 'Doses Missed (30d)', value: '3', color: 'var(--color-warning)', icon: '✗' },
-            ].map(s => (
-              <div key={s.label} className="stat-card" style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: '1.5rem', marginBottom: '0.5rem' }}>{s.icon}</div>
-                <div style={{ fontSize: 'var(--font-size-2xl)', fontWeight: 800, color: s.color }}>{s.value}</div>
-                <div className="text-muted" style={{ fontSize: '0.9rem' }}>{s.label}</div>
-              </div>
-            ))}
+      {/* ── Add Form ───────────────────────────────────────────────────────── */}
+      {activeTab === 'add' && (
+        <div className="card" style={{ padding: '2rem', maxWidth: 480 }}>
+          <h2 style={{ marginTop: 0, fontSize: 'var(--font-size-xl)' }}>💊 New Medication</h2>
+
+          <div className="form-group">
+            <label className="form-label" htmlFor="med-name">Medication Name</label>
+            <input id="med-name" className="form-input" type="text" placeholder="e.g. Lisinopril" value={name} onChange={e => setName(e.target.value)} />
           </div>
 
-          <div className="card">
-            <h3 style={{ marginBottom: '1.5rem' }}>Weekly Adherence Calendar (Last 4 Weeks)</h3>
-            <div style={{ overflowX: 'auto' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'auto repeat(4, 1fr)', gap: '0.5rem', minWidth: '400px' }}>
-                <div />
-                {['Week 1', 'Week 2', 'Week 3', 'Week 4'].map(w => (
-                  <div key={w} style={{ textAlign: 'center', color: 'var(--color-text-muted)', fontSize: '0.85rem', paddingBottom: '0.5rem' }}>{w}</div>
-                ))}
-                {adherenceGrid.map(({ day, weeks }) => (
-                  <>
-                    <div key={`${day}-label`} style={{ color: 'var(--color-text-muted)', fontSize: '0.9rem', display: 'flex', alignItems: 'center' }}>{day}</div>
-                    {weeks.map(({ taken, week }) => (
-                      <div
-                        key={`${day}-${week}`}
-                        style={{
-                          height: '40px',
-                          borderRadius: '6px',
-                          background: taken ? 'var(--color-normal-bg)' : 'var(--color-danger-bg)',
-                          border: `1px solid ${taken ? 'var(--color-normal)' : 'var(--color-danger)'}`,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontSize: '0.9rem',
-                          color: taken ? 'var(--color-normal)' : 'var(--color-danger)',
-                        }}
-                      >
-                        {taken ? '✓' : '✗'}
-                      </div>
-                    ))}
-                  </>
-                ))}
-              </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+            <div className="form-group">
+              <label className="form-label" htmlFor="med-dose">Dosage</label>
+              <input id="med-dose" className="form-input" type="text" placeholder="e.g. 10mg" value={dose} onChange={e => setDose(e.target.value)} />
             </div>
-            <p className="text-muted" style={{ marginTop: '1rem', fontSize: '0.9rem' }}>
-              ✓ = Taken &nbsp;&nbsp; ✗ = Missed
-            </p>
+            <div className="form-group">
+              <label className="form-label" htmlFor="med-schedule">Schedule Time</label>
+              <input id="med-schedule" className="form-input" type="time" value={schedule} onChange={e => setSchedule(e.target.value)} />
+            </div>
           </div>
-        </div>
-      )}
 
-      {/* Add Form Modal */}
-      {showForm && (
-        <div className="modal-overlay" onClick={() => setShowForm(false)}>
-          <div className="modal-panel animate-scale-in" onClick={e => e.stopPropagation()} style={{ maxWidth: '500px' }}>
-            <div className="modal-header">
-              <h2>Add Medication</h2>
-              <button className="modal-close" onClick={() => setShowForm(false)}>✕</button>
+          {formError && (
+            <div style={{
+              background: 'var(--color-crisis-bg)', border: '1px solid rgba(220,38,38,0.3)',
+              borderRadius: 'var(--radius-md)', padding: '0.75rem 1rem',
+              color: 'var(--color-crisis)', fontSize: 'var(--font-size-sm)', marginBottom: '1rem',
+            }}>
+              ⚠️ {formError}
             </div>
-            <div className="form-group">
-              <label className="form-label">Medication Name</label>
-              <input type="text" className="form-input" placeholder="e.g. Lisinopril" />
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-              <div className="form-group">
-                <label className="form-label">Dosage</label>
-                <input type="text" className="form-input" placeholder="e.g. 10mg" />
-              </div>
-              <div className="form-group">
-                <label className="form-label">Schedule Time</label>
-                <input type="time" className="form-input" defaultValue="08:00" />
-              </div>
-            </div>
-            <div className="form-group">
-              <label className="form-label">Frequency</label>
-              <select className="form-input">
-                <option>Once Daily</option>
-                <option>Twice Daily</option>
-                <option>Three Times Daily</option>
-                <option>As Needed</option>
-              </select>
-            </div>
-            <div className="form-group">
-              <label className="form-label">Prescribed By (optional)</label>
-              <input type="text" className="form-input" placeholder="Dr. Name" />
-            </div>
-            <div style={{ display: 'flex', gap: '1rem', marginTop: '1rem' }}>
-              <button className="btn btn-primary" style={{ flex: 1 }} onClick={() => setShowForm(false)}>Save Medication</button>
-              <button className="btn btn-ghost" onClick={() => setShowForm(false)}>Cancel</button>
-            </div>
+          )}
+
+          <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem' }}>
+            <button id="save-med-btn" className="btn btn-primary" style={{ flex: 1 }} onClick={saveMed}>💾 Save Medication</button>
+            <button className="btn btn-secondary" onClick={() => { setActiveTab('list'); setFormError(''); }}>Cancel</button>
           </div>
+
+          <p style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-muted)', marginTop: '1rem' }}>
+            ⚕️ Always take medications exactly as prescribed by your doctor.
+          </p>
         </div>
       )}
     </div>

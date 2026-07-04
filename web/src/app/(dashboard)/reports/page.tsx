@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
-import { reportRows } from '@/lib/demoData';
+import { useApp } from '@/context/AppContext';
+import { classifyBP } from '@/lib/bpUtils';
 
 const REPORT_TYPES = [
   { id: 'daily', icon: '📅', label: 'Daily Report', desc: "Today's readings and summary" },
@@ -11,16 +12,58 @@ const REPORT_TYPES = [
 ];
 
 export default function ReportsPage() {
-  const [selectedType, setSelectedType] = useState('monthly');
-  const [selectedFormat, setSelectedFormat] = useState('pdf');
-  const [dateFrom, setDateFrom] = useState('2026-06-01');
-  const [dateTo, setDateTo] = useState('2026-06-29');
+  const { readings, user } = useApp();
+  const [selectedType,   setSelectedType]   = useState('monthly');
+  const [selectedFormat, setSelectedFormat] = useState('csv');
+  const [dateFrom, setDateFrom] = useState(() => {
+    const d = new Date(); d.setMonth(d.getMonth() - 1);
+    return d.toISOString().slice(0, 10);
+  });
+  const [dateTo,     setDateTo]     = useState(() => new Date().toISOString().slice(0, 10));
   const [generating, setGenerating] = useState(false);
-  const [generated, setGenerated] = useState(false);
+  const [generated,  setGenerated]  = useState(false);
+  const [genReports, setGenReports] = useState<Array<{ name: string; range: string; format: string; id: string }>>([]);
 
   const handleGenerate = async () => {
     setGenerating(true);
-    await new Promise(r => setTimeout(r, 2500));
+    await new Promise(r => setTimeout(r, 1800));
+
+    // Build the actual report as JSON/CSV from real readings
+    const filtered = readings.filter(r => r.date >= dateFrom && r.date <= dateTo);
+
+    if (selectedFormat === 'csv' || selectedFormat === 'json') {
+      const label = REPORT_TYPES.find(t => t.id === selectedType)?.label ?? 'Report';
+      let content: string;
+      let mime: string;
+      let ext: string;
+
+      if (selectedFormat === 'csv') {
+        content = 'Date,Time,Systolic,Diastolic,Pulse,Status,Notes\n' +
+          filtered.map(r => {
+            const s = classifyBP(r.systolic, r.diastolic).label;
+            return `${r.date},${r.time},${r.systolic},${r.diastolic},${r.pulse},"${s}","${r.notes || ''}"`;
+          }).join('\n');
+        mime = 'text/csv'; ext = 'csv';
+      } else {
+        content = JSON.stringify({ user: user?.name, generatedAt: new Date().toISOString(), dateFrom, dateTo, readings: filtered }, null, 2);
+        mime = 'application/json'; ext = 'json';
+      }
+
+      const blob = new Blob([content], { type: mime });
+      const url  = URL.createObjectURL(blob);
+      const a    = document.createElement('a');
+      a.href = url;
+      a.download = `bpvision-${selectedType}-${dateFrom}-to-${dateTo}.${ext}`;
+      a.click();
+      URL.revokeObjectURL(url);
+
+      setGenReports(prev => [{ name: label, range: `${dateFrom} → ${dateTo}`, format: ext.toUpperCase(), id: Date.now().toString() }, ...prev]);
+    } else {
+      // PDF: just record it as pending for now (no PDF library in frontend)
+      const label = REPORT_TYPES.find(t => t.id === selectedType)?.label ?? 'Report';
+      setGenReports(prev => [{ name: label + ' (PDF)', range: `${dateFrom} → ${dateTo}`, format: 'PDF', id: Date.now().toString() }, ...prev]);
+    }
+
     setGenerating(false);
     setGenerated(true);
   };
@@ -152,27 +195,28 @@ export default function ReportsPage() {
         {/* History */}
         <div>
           <h2 style={{ marginBottom: '1.5rem' }}>📁 Generated Reports</h2>
-          <div className="card">
-            {reportRows.map(r => (
-              <div key={r.id} className="medication-item">
-                <div style={{ fontSize: '1.5rem' }}>
-                  {r.format === 'PDF' ? '📕' : r.format === 'XLSX' ? '📗' : '📄'}
-                </div>
-                <div className="med-info">
-                  <strong>{r.name}</strong>
-                  <span className="text-muted">{r.range} · {r.format}</span>
-                </div>
-                <div>
-                  <span className={`badge ${r.status === 'Ready' ? 'badge-normal' : 'badge-elevated'}`}>
-                    {r.status}
-                  </span>
-                </div>
-                <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  <button className="btn btn-ghost btn-sm" disabled={r.status !== 'Ready'}>⬇️</button>
-                  <button className="btn btn-ghost btn-sm" disabled={r.status !== 'Ready'}>📧</button>
-                </div>
+          <div className="card" style={{ padding: genReports.length === 0 ? '2rem' : 0, overflow: 'hidden' }}>
+            {genReports.length === 0 ? (
+              <div style={{ textAlign: 'center', color: 'var(--color-text-muted)' }}>
+                <div style={{ fontSize: '2rem', marginBottom: '0.75rem' }}>📄</div>
+                <p>No reports generated yet.<br />Generate a report to see it here.</p>
               </div>
-            ))}
+            ) : (
+              <div style={{ overflowX: 'auto' }}>
+                <table className="data-table">
+                  <thead><tr><th>Report</th><th>Date Range</th><th>Format</th></tr></thead>
+                  <tbody>
+                    {genReports.map(r => (
+                      <tr key={r.id}>
+                        <td style={{ fontWeight: 600 }}>{r.name}</td>
+                        <td style={{ color: 'var(--color-text-muted)', fontSize: 'var(--font-size-sm)' }}>{r.range}</td>
+                        <td><span className="badge" style={{ background: 'var(--color-surface)', color: 'var(--color-text-muted)' }}>{r.format}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
           {/* Tips */}

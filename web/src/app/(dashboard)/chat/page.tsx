@@ -1,7 +1,8 @@
 'use client';
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { readings, average } from '@/lib/demoData';
+import { useApp } from '@/context/AppContext';
 import { classifyBP } from '@/lib/bpUtils';
+import type { Reading } from '@/lib/store';
 
 interface Message {
   id: number;
@@ -19,68 +20,62 @@ const SUGGESTIONS = [
   "What causes high blood pressure?",
 ];
 
-function generateAIResponse(message: string): string {
+const avg = (arr: number[]) => arr.length ? Math.round(arr.reduce((s, v) => s + v, 0) / arr.length) : 0;
+
+function generateAIResponse(message: string, readings: Reading[]): string {
   const msg = message.toLowerCase();
-  const last5 = readings.slice(-5);
-  const all = readings;
-  const recentSys = average(all.slice(-7).map(r => r.systolic));
-  const recentDia = average(all.slice(-7).map(r => r.diastolic));
-  const monthSys = average(all.slice(-30).map(r => r.systolic));
-  const highest = all.reduce((max, r) => r.systolic > max.systolic ? r : max, all[0]);
-  const lowest = all.reduce((min, r) => r.systolic < min.systolic ? r : min, all[0]);
-  const last = all[all.length - 1];
-  const cls = classifyBP(last.systolic, last.diastolic);
+
+  if (readings.length === 0) {
+    return `📊 You don't have any readings recorded yet. Add your first blood pressure reading to unlock personalised insights!\n\n👉 Go to **Add Reading** to get started.\n\n⚕️ *I provide informational insights based on your data. Not a substitute for medical advice.*`;
+  }
+
+  const all = [...readings].sort((a, b) => `${a.date}T${a.time}` < `${b.date}T${b.time}` ? -1 : 1);
+  const recentSys = avg(all.slice(-7).map(r => r.systolic));
+  const recentDia = avg(all.slice(-7).map(r => r.diastolic));
+  const monthSys  = avg(all.slice(-30).map(r => r.systolic));
+  const highest   = all.reduce((max, r) => r.systolic > max.systolic ? r : max, all[0]);
+  const lowest    = all.reduce((min, r) => r.systolic < min.systolic ? r : min, all[0]);
+  const last      = all[all.length - 1];
+  const cls       = classifyBP(last.systolic, last.diastolic);
 
   if (msg.includes('highest') || msg.includes('maximum') || msg.includes('worst')) {
-    return `📊 Your highest recorded reading was **${highest.systolic}/${highest.diastolic} mmHg** on ${highest.date}. That was classified as ${classifyBP(highest.systolic, highest.diastolic).label}. Compared to your recent average of ${recentSys}/${recentDia} mmHg, you have made significant improvement!\n\n💡 *This information is for reference only. Always consult your doctor for medical guidance.*`;
+    return `📊 Your highest recorded reading was **${highest.systolic}/${highest.diastolic} mmHg** on ${highest.date}. That was classified as ${classifyBP(highest.systolic, highest.diastolic).label}. Compared to your recent average of ${recentSys}/${recentDia} mmHg — keep tracking!\n\n💡 *This information is for reference only. Always consult your doctor for medical guidance.*`;
   }
 
   if (msg.includes('lowest') || msg.includes('minimum') || msg.includes('best')) {
-    return `📊 Your lowest recorded reading was **${lowest.systolic}/${lowest.diastolic} mmHg** on ${lowest.date}. That is in the ${classifyBP(lowest.systolic, lowest.diastolic).label} range — excellent! Keep up the healthy habits that led to that reading.\n\n💡 *This is informational only. Not medical advice.*`;
+    return `📊 Your lowest recorded reading was **${lowest.systolic}/${lowest.diastolic} mmHg** on ${lowest.date}. That is in the ${classifyBP(lowest.systolic, lowest.diastolic).label} range — excellent!\n\n💡 *Not medical advice.*`;
   }
 
   if (msg.includes('average') || msg.includes('mean') || msg.includes('weekly')) {
-    return `📈 Your **7-day average** is **${recentSys}/${recentDia} mmHg** (${classifyBP(recentSys, recentDia).label}).\n\nYour **30-day average** is **${monthSys}/${average(all.slice(-30).map(r => r.diastolic))} mmHg**.\n\nYour **all-time average** is **${average(all.map(r => r.systolic))}/${average(all.map(r => r.diastolic))} mmHg** over ${all.length} readings.\n\n💡 *Regular monitoring is key. These figures are informational only.*`;
+    return `📈 Your **7-day average** is **${recentSys}/${recentDia} mmHg** (${classifyBP(recentSys, recentDia).label}).\n\nYour **30-day average** is **${monthSys}/${avg(all.slice(-30).map(r => r.diastolic))} mmHg**.\n\nYour **all-time average** is **${avg(all.map(r => r.systolic))}/${avg(all.map(r => r.diastolic))} mmHg** over ${all.length} readings.\n\n💡 *Regular monitoring is key. These figures are informational only.*`;
   }
 
   if (msg.includes('improv') || msg.includes('trend') || msg.includes('better') || msg.includes('worse')) {
-    const firstWeek = average(all.slice(0, 5).map(r => r.systolic));
-    const lastWeek = average(all.slice(-5).map(r => r.systolic));
+    const firstWeek = avg(all.slice(0, 5).map(r => r.systolic));
+    const lastWeek  = avg(all.slice(-5).map(r => r.systolic));
     const diff = firstWeek - lastWeek;
     return `📉 **${diff > 0 ? 'Great news!' : 'Keep working at it!'}** Comparing your earliest recorded readings to your most recent, your systolic average has ${diff > 0 ? `decreased by **${diff} mmHg**` : `increased by **${Math.abs(diff)} mmHg**`}.\n\nYour most recent reading (${last.systolic}/${last.diastolic}) is classified as **${cls.label}**.\n\n💡 *Trends are for informational purposes. Consult your doctor for clinical interpretation.*`;
   }
 
   if (msg.includes('tip') || msg.includes('recommend') || msg.includes('help') || msg.includes('advice') || msg.includes('lifestyle')) {
-    return `💡 **Personalized Recommendations for You:**\n\n1. 🧂 **Reduce sodium** to under 2,300mg/day — even small reductions can lower BP by 5-6 mmHg\n2. 🚶 **Walk 30 minutes daily** — regular moderate exercise can lower systolic by 5-8 mmHg\n3. 💧 **Drink 6-8 glasses of water** daily to stay hydrated\n4. 😴 **Aim for 7-9 hours of sleep** — poor sleep raises BP significantly\n5. 🧘 **Practice stress reduction** — meditation or deep breathing for 10 minutes daily\n6. 🍌 **Eat potassium-rich foods** (bananas, sweet potatoes) to counterbalance sodium\n7. 💊 **Take medications consistently** — your adherence is currently above 90%, keep it up!\n\n⚕️ *These suggestions are general wellness guidance only. Always follow your doctor's specific recommendations.*`;
-  }
-
-  if (msg.includes('month') || msg.includes('this month')) {
-    const thisMonth = all.slice(-9);
-    const prevMonth = all.slice(0, 4);
-    const thisSys = average(thisMonth.map(r => r.systolic));
-    const prevSys = average(prevMonth.map(r => r.systolic));
-    const diff = prevSys - thisSys;
-    return `📅 **This month vs last month:**\n\nThis period avg: **${thisSys}/${average(thisMonth.map(r => r.diastolic))} mmHg**\nPrevious period avg: **${prevSys}/${average(prevMonth.map(r => r.diastolic))} mmHg**\n\n${diff > 0 ? `🎉 Your systolic is **${diff} mmHg lower** — you're making real progress!` : `⚠️ Your systolic is ${Math.abs(diff)} mmHg higher this period. Consider reviewing your diet and sleep habits.`}\n\n💡 *For a complete clinical assessment, share this data with your doctor.*`;
-  }
-
-  if (msg.includes('cause') || msg.includes('why') || msg.includes('reason')) {
-    return `🩺 **Common causes of high blood pressure:**\n\n• 🧂 High sodium (salt) intake\n• 😴 Poor sleep quality\n• 😤 Chronic stress\n• 🪑 Sedentary lifestyle\n• ⚖️ Being overweight\n• 🚬 Smoking or alcohol\n• ☕ Excessive caffeine\n• 💊 Certain medications\n• 🧬 Genetics/family history\n• 🏥 Underlying conditions (kidney disease, thyroid issues)\n\nBased on your data, morning readings are consistently higher — this is called **morning hypertension** and is worth discussing with your doctor.\n\n⚕️ *This is educational information only. Speak to a healthcare provider for diagnosis.*`;
+    return `💡 **Wellness Recommendations:**\n\n1. 🧂 **Reduce sodium** to under 2,300mg/day\n2. 🚶 **Walk 30 minutes daily**\n3. 💧 **Drink 6-8 glasses of water** daily\n4. 😴 **Aim for 7-9 hours of sleep**\n5. 🧘 **Practice stress reduction** — deep breathing for 10 mins daily\n6. 🍌 **Eat potassium-rich foods** (bananas, sweet potatoes)\n\n⚕️ *These are general wellness tips only. Always follow your doctor's recommendations.*`;
   }
 
   if (msg.includes('last reading') || msg.includes('latest') || msg.includes('current')) {
     return `📊 Your **most recent reading** (${last.date} at ${last.time}):\n\n🔴 Systolic: **${last.systolic} mmHg**\n🔵 Diastolic: **${last.diastolic} mmHg**\n♥ Pulse: **${last.pulse} bpm**\n\nClassification: **${cls.label}**\n${cls.advice}\n\n💡 *${cls.urgency === 'critical' ? '⚠️ Please seek medical attention immediately!' : 'Remember to keep monitoring regularly.'}*`;
   }
 
-  return `🤖 I can help you understand your blood pressure data! Try asking me:\n\n• "What is my weekly average?"\n• "Show my highest readings"\n• "Am I improving over time?"\n• "Give me health tips"\n• "Compare this month to last month"\n\n⚕️ *I provide informational insights based on your recorded data. I am not a substitute for professional medical advice.*`;
+  return `🤖 I can help you understand your blood pressure data! Try asking me:\n\n• "What is my weekly average?"\n• "Show my highest readings"\n• "Am I improving over time?"\n• "Give me health tips"\n\n⚕️ *I provide informational insights based on your recorded data. I am not a substitute for professional medical advice.*`;
 }
 
 export default function ChatPage() {
+  const { readings } = useApp();
   const [messages, setMessages] = useState<Message[]>([
     {
       id: 0,
       role: 'ai',
       text: `👋 Hello! I'm your BPVision AI Health Assistant.\n\nI can answer questions about your blood pressure history, provide trend analysis, and offer wellness suggestions based on your data.\n\n⚕️ *Please note: I provide informational insights only — not medical diagnosis or treatment advice. Always consult your healthcare provider.*\n\nWhat would you like to know?`,
-      timestamp: '2026-01-01T00:00:00.000Z', // fixed — avoids hydration mismatch
+      timestamp: '2026-01-01T00:00:00.000Z',
     }
   ]);
   const [input, setInput] = useState('');
@@ -99,11 +94,11 @@ export default function ChatPage() {
     setInput('');
     setTyping(true);
     await new Promise(r => setTimeout(r, 900 + Math.round(Math.random() * 600)));
-    const aiResponse = generateAIResponse(text);
+    const aiResponse = generateAIResponse(text, readings);
     const aiMsg: Message = { id: Date.now() + 1, role: 'ai', text: aiResponse, timestamp: new Date().toISOString() };
     setMessages(prev => [...prev, aiMsg]);
     setTyping(false);
-  }, []);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [readings]);
 
   const formatText = (text: string) => {
     return text.split('\n').map((line, i) => {

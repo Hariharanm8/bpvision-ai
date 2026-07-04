@@ -1,6 +1,5 @@
 'use client';
 import { useState } from 'react';
-import { lifestyleEntries } from '@/lib/demoData';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from 'recharts';
@@ -8,34 +7,42 @@ import {
 const MOODS = ['😊 Very Good', '🙂 Good', '😐 Neutral', '😟 Bad', '😔 Very Bad'];
 const SYMPTOMS = ['Headache', 'Dizziness', 'Chest Pain', 'Shortness of Breath', 'Fatigue', 'Nausea', 'Blurred Vision', 'Palpitations'];
 
+interface LifestyleEntry {
+  day: string;
+  sleep: number;
+  stress: number;
+  steps: number;
+  sys: number;
+}
+
 export default function LifestylePage() {
   const [activeTab, setActiveTab] = useState<'log' | 'correlation'>('log');
-  const [sleep, setSleep] = useState(7);
-  const [stress, setStress] = useState(4);
-  const [water, setWater] = useState(2000);
-  const [weight, setWeight] = useState('');
+  const [sleep,    setSleep]    = useState(7);
+  const [stress,   setStress]   = useState(4);
+  const [water,    setWater]    = useState(2000);
+  const [weight,   setWeight]   = useState('');
   const [exercise, setExercise] = useState(30);
-  const [mood, setMood] = useState(MOODS[1]);
+  const [mood,     setMood]     = useState(MOODS[1]);
   const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>([]);
-  const [salt, setSalt] = useState('normal');
-  const [saved, setSaved] = useState(false);
+  const [salt,   setSalt]   = useState('normal');
+  const [saved,  setSaved]  = useState(false);
+  const [entries, setEntries] = useState<LifestyleEntry[]>([]);
 
   const toggleSymptom = (s: string) => setSelectedSymptoms(prev => prev.includes(s) ? prev.filter(x => x !== s) : [...prev, s]);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    const today = new Date();
+    const dayName = today.toLocaleDateString('en-US', { weekday: 'short' });
+    setEntries(prev => [
+      ...prev.filter(e => e.day !== dayName),
+      { day: dayName, sleep, stress, steps: exercise * 100, sys: 0 },
+    ]);
     setSaved(true);
     setTimeout(() => setSaved(false), 3000);
   };
 
-  // Correlation data
-  const correlationData = lifestyleEntries.map((e, i) => ({
-    day: e.day,
-    sleep: e.sleep,
-    stress: e.stress,
-    steps: Math.round(e.steps / 100),
-    SYS: 148 - i * 4,
-  }));
+  const correlationData = entries;
 
   return (
     <div className="page-content animate-fade-in-up">
@@ -182,28 +189,37 @@ export default function LifestylePage() {
 
       {activeTab === 'correlation' && (
         <div>
-          <div className="insight-card" style={{ marginBottom: '2rem' }}>
-            <span className="insight-icon">🤖</span>
-            <p className="insight-text">
-              Analysis shows your blood pressure tends to be <strong style={{ color: 'var(--color-stage1)' }}>higher on days with poor sleep (≤6h)</strong> and <strong style={{ color: 'var(--color-stage1)' }}>high stress (≥7)</strong>. Days with 30+ minutes of exercise correlate with readings that are on average <strong style={{ color: 'var(--color-normal)' }}>8 mmHg lower</strong>.
-            </p>
-          </div>
-          <div className="card" style={{ padding: '1.5rem' }}>
-            <h3 style={{ marginBottom: '1.5rem' }}>Sleep & Stress vs Systolic BP</h3>
-            <ResponsiveContainer width="100%" height={320}>
-              <BarChart data={correlationData} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
-                <XAxis dataKey="day" stroke="var(--color-text-subtle)" tick={{ fontSize: 13 }} />
-                <YAxis yAxisId="left" stroke="var(--color-text-subtle)" tick={{ fontSize: 13 }} />
-                <YAxis yAxisId="right" orientation="right" stroke="var(--color-text-subtle)" tick={{ fontSize: 13 }} />
-                <Tooltip contentStyle={{ background: 'var(--color-card)', border: '1px solid var(--color-border)', borderRadius: '10px' }} />
-                <Legend />
-                <Bar yAxisId="left" dataKey="SYS" name="Systolic (mmHg)" fill="#EF4444" radius={[4, 4, 0, 0]} />
-                <Bar yAxisId="right" dataKey="sleep" name="Sleep (hrs)" fill="#3B82F6" radius={[4, 4, 0, 0]} />
-                <Bar yAxisId="right" dataKey="stress" name="Stress (1-10)" fill="#F97316" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          {correlationData.length === 0 ? (
+            <div className="empty-state" style={{ padding: '3rem 2rem' }}>
+              <div className="empty-state-icon">📊</div>
+              <h2>No lifestyle data yet</h2>
+              <p>Save a few daily entries in the &quot;Today&apos;s Log&quot; tab to see how your lifestyle correlates with your blood pressure.</p>
+            </div>
+          ) : (
+            <>
+              <div className="insight-card" style={{ marginBottom: '2rem' }}>
+                <span className="insight-icon">🤖</span>
+                <p className="insight-text">
+                  Track sleep, stress and exercise daily to discover how your lifestyle affects your blood pressure.
+                </p>
+              </div>
+              <div className="card" style={{ padding: '1.5rem' }}>
+                <h3 style={{ marginBottom: '1.5rem' }}>Sleep &amp; Stress vs Exercise</h3>
+                <ResponsiveContainer width="100%" height={320}>
+                  <BarChart data={correlationData} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
+                    <XAxis dataKey="day" stroke="var(--color-text-subtle)" tick={{ fontSize: 13 }} />
+                    <YAxis stroke="var(--color-text-subtle)" tick={{ fontSize: 13 }} />
+                    <Tooltip contentStyle={{ background: 'var(--color-card)', border: '1px solid var(--color-border)', borderRadius: '10px' }} />
+                    <Legend />
+                    <Bar dataKey="sleep"  name="Sleep (hrs)"    fill="#3B82F6" radius={[4,4,0,0]} />
+                    <Bar dataKey="stress" name="Stress (1-10)"  fill="#F97316" radius={[4,4,0,0]} />
+                    <Bar dataKey="steps"  name="Exercise (×100)" fill="#22C55E" radius={[4,4,0,0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>

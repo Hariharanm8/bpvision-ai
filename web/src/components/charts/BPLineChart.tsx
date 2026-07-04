@@ -10,7 +10,7 @@ import {
   ReferenceLine,
   ResponsiveContainer,
 } from 'recharts';
-import type { Reading } from '@/lib/demoData';
+import type { Reading } from '@/lib/store';
 
 interface Props {
   readings: Reading[];

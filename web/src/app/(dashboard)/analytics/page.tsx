@@ -6,8 +6,10 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   ScatterChart, Scatter, PieChart, Pie, Cell, AreaChart, Area,
 } from 'recharts';
-import { readings, average } from '@/lib/demoData';
+import { useApp } from '@/context/AppContext';
 import { classifyBP, movingAverage, getBPCategoryColor } from '@/lib/bpUtils';
+
+const avg = (arr: number[]) => arr.length ? Math.round(arr.reduce((s, v) => s + v, 0) / arr.length) : 0;
 
 type Range = '1W' | '1M' | '3M' | '6M' | 'ALL';
 
@@ -29,10 +31,26 @@ const CustomTooltip = ({ active, payload, label }: any) => {
 };
 
 export default function AnalyticsPage() {
+  const { readings } = useApp();
   const [range, setRange] = useState<Range>('1M');
 
+  if (readings.length === 0) {
+    return (
+      <div className="page-content animate-fade-in-up">
+        <div className="page-header"><h1 className="page-title">📊 Analytics</h1></div>
+        <div className="empty-state">
+          <div className="empty-state-icon">📊</div>
+          <h2>No data to analyse yet</h2>
+          <p>Add some blood pressure readings to unlock trend charts and insights.</p>
+          <Link href="/capture" className="btn btn-primary" style={{ marginTop: '0.5rem', fontSize: 'var(--font-size-base)', padding: '0.875rem 2rem' }}>+ Add First Reading</Link>
+        </div>
+      </div>
+    );
+  }
+
+  const sortedReadings = [...readings].sort((a, b) => `${a.date}T${a.time}` < `${b.date}T${b.time}` ? -1 : 1);
   const days = RANGE_DAYS[range];
-  const filtered = readings.slice(-Math.min(readings.length, days));
+  const filtered = sortedReadings.slice(-Math.min(sortedReadings.length, days));
 
   const sys = filtered.map(r => r.systolic);
   const dia = filtered.map(r => r.diastolic);
@@ -87,14 +105,14 @@ export default function AnalyticsPage() {
   });
 
   // Summary stats
-  const avgSys = average(sys);
-  const avgDia = average(dia);
-  const avgPulse = average(pulse);
-  const minSys = Math.min(...sys);
-  const maxSys = Math.max(...sys);
-  const minDia = Math.min(...dia);
-  const maxDia = Math.max(...dia);
-  const stdSys = Math.round(Math.sqrt(sys.reduce((acc, v) => acc + (v - avgSys) ** 2, 0) / sys.length));
+  const avgSys = avg(sys);
+  const avgDia = avg(dia);
+  const avgPulse = avg(pulse);
+  const minSys = sys.length ? Math.min(...sys) : 0;
+  const maxSys = sys.length ? Math.max(...sys) : 0;
+  const minDia = dia.length ? Math.min(...dia) : 0;
+  const maxDia = dia.length ? Math.max(...dia) : 0;
+  const stdSys = sys.length ? Math.round(Math.sqrt(sys.reduce((acc, v) => acc + (v - avgSys) ** 2, 0) / sys.length)) : 0;
 
   return (
     <div className="page-content animate-fade-in-up">
@@ -172,12 +190,12 @@ export default function AnalyticsPage() {
           <div className="card" style={{ padding: '1.5rem' }}>
             <ResponsiveContainer width="100%" height={280}>
               <PieChart>
-                <Pie data={pieData} cx="50%" cy="50%" outerRadius={100} paddingAngle={3} dataKey="value" label={({ name, percent }) => `${name} (${(percent * 100).toFixed(0)}%)`}>
+                <Pie data={pieData} cx="50%" cy="50%" outerRadius={100} paddingAngle={3} dataKey="value" label={(props: any) => `${props.name ?? ''} (${((props.percent ?? 0) * 100).toFixed(0)}%)`}>
                   {pieData.map((_, i) => (
                     <Cell key={i} fill={pieColors[i % pieColors.length]} />
                   ))}
                 </Pie>
-                <Tooltip formatter={(v: number) => [`${v} readings`]} />
+                <Tooltip formatter={(v: any) => [`${v} readings`]} />
               </PieChart>
             </ResponsiveContainer>
           </div>
