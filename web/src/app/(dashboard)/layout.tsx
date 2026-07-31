@@ -1,19 +1,22 @@
 'use client';
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { useState } from 'react';
 import { AppProvider, useApp } from '@/context/AppContext';
 import Sidebar from '@/components/layout/Sidebar';
 import Header  from '@/components/layout/Header';
 
-// ── Auth Gate: redirects to /login if no session ─────────────────────────────
+// ── Auth Gate ─────────────────────────────────────────────────────────────────
 function AuthGate({ children }: { children: React.ReactNode }) {
   const { user, isLoading } = useApp();
   const router = useRouter();
 
+  // Sidebar state — shared between Sidebar and layout so main shifts correctly
+  const [collapsed,   setCollapsed]   = useState(false);
+  const [mobileOpen,  setMobileOpen]  = useState(false);
+
   useEffect(() => {
-    if (!isLoading && !user) {
-      router.replace('/login');
-    }
+    if (!isLoading && !user) router.replace('/login');
   }, [user, isLoading, router]);
 
   if (isLoading) {
@@ -28,13 +31,27 @@ function AuthGate({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (!user) return null; // router.replace is in flight
+  if (!user) return null;
 
   return (
     <div className="app-shell">
-      <Sidebar />
-      <div className="main-area">
-        <Header />
+      <Sidebar
+        collapsed={collapsed}
+        onToggle={() => setCollapsed(v => !v)}
+        mobileOpen={mobileOpen}
+        onMobileClose={() => setMobileOpen(false)}
+      />
+
+      {/* Main area shifts right on desktop based on sidebar width */}
+      <div
+        className="main-area"
+        style={{
+          marginLeft: collapsed
+            ? 'var(--sidebar-collapsed)'
+            : 'var(--sidebar-width)',
+        }}
+      >
+        <Header onMobileMenuToggle={() => setMobileOpen(v => !v)} />
         <main className="main-content">
           {children}
         </main>
@@ -43,7 +60,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
   );
 }
 
-// ── Root layout: wraps everything in AppProvider ──────────────────────────────
+// ── Root layout ───────────────────────────────────────────────────────────────
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
     <AppProvider>

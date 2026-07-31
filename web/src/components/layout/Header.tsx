@@ -14,7 +14,9 @@ function getInitials(name: string): string {
   return name.split(' ').slice(0, 2).map(w => w[0]?.toUpperCase() ?? '').join('');
 }
 
-export default function Header() {
+interface HeaderProps { onMobileMenuToggle?: () => void; }
+
+export default function Header({ onMobileMenuToggle }: HeaderProps) {
   const { user, signOut } = useApp();
   const router = useRouter();
 
@@ -36,7 +38,17 @@ export default function Header() {
 
   return (
     <header className="header">
-      <div className="header-left">
+      <div className="header-left" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+        {/* Hamburger — mobile only */}
+        <button
+          id="mobile-menu-btn"
+          className="header-hamburger"
+          onClick={onMobileMenuToggle}
+          aria-label="Open navigation menu"
+        >
+          <span /><span /><span />
+        </button>
+
         <div>
           <h2 className="header-greeting">
             {greeting ? `${greeting}, ${user?.name?.split(' ')[0] ?? 'there'} 👋` : ''}
